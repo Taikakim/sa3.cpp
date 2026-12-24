@@ -55,8 +55,8 @@ If you switch from Kev's build to this one, these are the changes you can notice
   Files without it are read as before.
 - **`tools/quantize_gguf.py` leaves an adapter's `te.secs.lora_*` tensors in F32.** The engine reads those as F32 only,
   so an adapter made smaller with this tool did not load.
-- **ggml's fast CPU kernels are on by default** (`GGML_LLAMAFILE`): 1.6 to 2 times faster on a Ryzen 9900X, output
-  within 0.02 %. A build folder configured earlier keeps its old setting: use a new one, or pass
+- **ggml's fast CPU kernels are on by default** (`GGML_LLAMAFILE`): 1.6 to 2 times faster on a Ryzen 9900X, 1.2 to 1.3
+  times with plain AVX, output within 0.02 % at 8 steps. A build folder configured earlier keeps its old setting: use a new one, or pass
   `-DGGML_LLAMAFILE=ON`.
 
 Otherwise a request without any of the new fields should give what upstream gives. Splitting the autoencoder steps
