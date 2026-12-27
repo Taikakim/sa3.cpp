@@ -242,8 +242,8 @@ matters if you ask for more output than the conditioned length plus its headroom
 ## choosing the DiT and the sampler
 
 `--dit FILE` loads that DiT in place of the variant's own, with the variant's other files; this is how
-`medium-base` is served. The `sampler` request field takes `auto` (default), `euler` or `pingpong`;
-`auto` picks Euler for a rectified-flow model, including a training-base file.
+`medium-base` is served. The `sampler` request field takes `auto` (default), `euler`, `dpmpp` or `pingpong`;
+`auto` picks Euler for a rectified-flow model, including a training-base file, and `pingpong` is refused there.
 
 ## counting tokens (`POST /tokenize`)
 

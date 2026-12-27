@@ -28,39 +28,29 @@ server, are Kev's work; this page covers only what is different here.
 | | Where | Details |
 |---|---|---|
 | **Steering (LatCH)**: small trained heads push a render toward more or less of something, a value or a curve over time | CLI, server | [below](#steering-a-render) |
-| **Latents in and out**: get the sampled latent, decode or encode on its own | CLI, server | [SERVER.md](SERVER.md#latents-and-float-audio---work-dir) |
-| **Starting from a latent**: audio to audio, inpainting by frame, a different depth for every frame, your own noise schedule | server | [SERVER.md](SERVER.md#starting-from-a-latent-latent_in) |
-| **`--dit FILE`**: any DiT in place of the variant's own, such as `medium-base` or a full fine-tune | server | [SERVER.md](SERVER.md#choosing-the-dit-and-the-sampler) |
-| **`sampler`**: `auto`, `euler` or `pingpong` | CLI, server | same |
-| **Padding mask** as in `stable_audio_3` with `flash_attn` | CLI, server | [CLI.md](CLI.md) |
-| **`POST /tokenize`**: how many tokens a prompt has, and how many are read | server | [SERVER.md](SERVER.md#counting-tokens-post-tokenize) |
 | **Control adapters** (`--control`) | CLI | experimental, see [limits](#limits) |
 | **Converters**: LatCH heads and control adapters to GGUF | `tools/` | [below](#converting-a-head) |
 | **Comparison tools** that replay a C++ render in the PyTorch sampler | `tools/` | [below](#how-close-it-is-to-pytorch) |
 
+These began here and are in Kev's `main` since December 2026, so they work the same in both: latents in and out,
+starting from a latent, `--dit FILE`, a sampler per model, the padding mask and `POST /tokenize`. See
+[SERVER.md](SERVER.md) and [CLI.md](CLI.md).
+
 ## what behaves differently from upstream
 
-If you switch from Kev's build to this one, these are the changes you can notice without asking for anything new:
+If you switch from Kev's build to this one, this is the change you can notice without asking for anything new:
 
-- **The sampler is chosen per model.** Upstream samples Stable Audio 3 with ping-pong, which is right for the
-  post-trained models it is made to render; its `*-base` files are published for training. We also render with
-  `medium-base` and with full fine-tunes of it, and those are rectified-flow models that need Euler. So `sampler: auto`,
-  the default here, takes Euler for a DiT that says `rectified_flow` in `dit.objective` or is marked
-  `dit.training_base`, and ping-pong for everything else. The post-trained models sound as they do upstream; a base DiT
-  given with `--dit` does not.
-- **`tools/convert_dit.py` writes `dit.objective`**, from `diffusion_objective` in the model's config, and refuses a
-  config that names none. A full fine-tune converted without it, and not marked as a training base, needs
-  `--sampler euler` or a new conversion.
-- **`tools/convert_dit.py` keeps a rounded rotary table** of models trained in half precision (`dit.rope_factors`).
-  Files without it are read as before.
-- **`tools/quantize_gguf.py` leaves an adapter's `te.secs.lora_*` tensors in F32.** The engine reads those as F32 only,
-  so an adapter made smaller with this tool did not load.
 - **ggml's fast CPU kernels are on by default** (`GGML_LLAMAFILE`): 1.6 to 2 times faster on a Ryzen 9900X, 1.2 to 1.3
   times with plain AVX, output within 0.02 % at 8 steps. A build folder configured earlier keeps its old setting: use a new one, or pass
   `-DGGML_LLAMAFILE=ON`.
 
-Otherwise a request without any of the new fields should give what upstream gives. Splitting the autoencoder steps
-out of `generate()` was checked byte for byte; the rest is covered by the tests, not by a full comparison.
+Otherwise a request without any of the new fields should give what upstream gives. That is covered by the tests, not by
+a full comparison.
+
+**Coming from this branch before December 27?** Ping-pong on a model that is not distilled, such as `medium-base`, is
+now an error instead of a poor render; `auto` and `euler` are unchanged, and `dpmpp` is new. A short latent goes on
+with encoded silence instead of zeros. The rest did not change: 31 results from `medium-base`, a full fine-tune and the
+distilled `medium` (text, adapters, steering, audio to audio, inpainting, encoding, decoding) are bit-identical on Vulkan.
 
 ## steering a render
 
@@ -162,7 +152,7 @@ L2 norm of the difference over that of the PyTorch result.
 | What | Difference | Tool |
 |---|---|---|
 | Inpainting, per-frame hold, custom schedule (everything around the model) | none, bit-exact | `latent_replay.py` |
-| The same with steering | 6e-5 relative | `latent_replay.py` |
+| The same with steering | 2e-5 to 6e-5 relative | `latent_replay.py` |
 | Steered Euler and ping-pong, processor | 2e-5 to 4e-5 | `latch_replay.py` |
 | Steered Euler, Vulkan | 2e-4; 7e-3 at eight times the gain with a soft limit | `latch_replay.py` |
 | One head as F32, processor | up to 2e-3, from the GELU approximation | `latch_parity.py` |
@@ -186,10 +176,13 @@ These are measurements. **Listening tests of this branch have not been done yet.
 | Windows, processor | rendered on a clean Windows Server 2022 |
 | Windows, graphics card | builds; **not run yet** |
 | macOS, Apple silicon and Intel | builds and passes the tests; **no model has been run** |
-| NVIDIA, Intel graphics | **not run yet** with this branch |
+| NVIDIA, CUDA | steering and `forge_server_test.py` run by Kev on an RTX 5070 |
+| Intel graphics | **not run yet** with this branch |
 
-`ctest` runs 60 tests without any model files. `tests/forge_server_test.py` and `tests/forge_latent_cli_test.py`
-need real models; the start of each file says how to run it.
+`ctest` runs 61 tests without any model files. `tests/forge_server_test.py` and `tests/forge_latent_cli_test.py`
+need real models; the start of each file says how to run it. On Vulkan the check
+"short latent, regenerate" of the first one can stop at its limit of 0.02 (0.046 on an RX 9070 XT): silence encoded in
+another position differs by about 1 % there, and a random change of 1 % moves that render as much. On a processor it is 0.
 
 ## limits
 
@@ -211,12 +204,8 @@ git clone --recursive -b forge/latents https://github.com/Taikakim/sa3.cpp
 cd sa3.cpp && ./build.sh vulkan        # or cpu, cuda, metal
 ```
 
-Two changes to the packaging scripts:
-
-- `ci/package-windows.ps1 -NoCuda` makes the core and Vulkan packages only. CUDA takes about two hours to compile on a
-  hosted machine, and Vulkan runs on NVIDIA cards too.
-- `ci/package-macos.sh` takes ggml's library names whatever their number. It looked for `*.0.dylib`; the ggml version
-  pinned now calls them `*.1.dylib`, and packaging stopped there.
+One change to the packaging scripts: `ci/package-windows.ps1 -NoCuda` makes the core and Vulkan packages only. CUDA
+takes about two hours to compile on a hosted machine, and Vulkan runs on NVIDIA cards too.
 
 ## where things are
 
